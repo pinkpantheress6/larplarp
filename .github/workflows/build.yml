@@ -1,0 +1,43 @@
+name: Build larp.exe
+
+on:
+  push:
+    branches: [combo]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust-toolchain.toml pins the version; rustup installs it on first use.
+      - name: Toolchain
+        run: rustup show
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Tests of the crates this branch changed (shader translation, GPU host, HLE).
+      # (Some tests may need a GPU the runner lacks: a failure here does not stop the build.)
+      - name: Test
+        continue-on-error: true
+        run: cargo test --release -p larp-shader -p larp-gpu -p larp-hle
+
+      # dxc comes from the runner's Windows SDK (apps/larp/build.rs finds it).
+      - name: Build
+        run: cargo build --release -p larp
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "package/Larp/bin"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target/release/larp.exe $out/
+          Copy-Item -Recurse target/shader-replace "$out/shader-replace"
+          git log -1 --format="%H %s" > package/Larp/COMMIT.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: larp-combo-${{ github.sha }}
+          path: package/
